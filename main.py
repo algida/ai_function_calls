@@ -42,7 +42,8 @@ def main():
                                                                        system_instruction=system_prompt),)
     if is_verbose:
         print(f"User prompt: {user_prompt}")
-    print(response.text)
+    if response.text is not None:
+        print(response.text)
     for f in response.function_calls:
         print(f"Calling function: {f.name}({f.args})")
 
