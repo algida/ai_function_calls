@@ -42,25 +42,44 @@ def main():
     # Get your API key from environment variable
     API_KEY = os.getenv("GEMINI_API_KEY")
     client = genai.Client(api_key=API_KEY)
-    response = client.models.generate_content(model=model_name,
-                                    contents=messages,
-                                    config=types.GenerateContentConfig(tools=[available_functions],
-                                                                       system_instruction=system_prompt),)
-    if is_verbose:
-        print(f"User prompt: {user_prompt}")
-    if response.text is not None:
-        print(response.text)
-    for f in response.function_calls:
-        fresp = call_function(f, is_verbose)
-        if len(fresp.parts)>0 and fresp.parts[0].function_response != None and fresp.parts[0].function_response.response != None: 
-            if is_verbose:
-                print(f"-> {fresp.parts[0].function_response.response}")
-        else:
-            raise Exception("Function response is empty")
+    rspt=""
+    for round in range(20):
+        try:
+            response = client.models.generate_content(model=model_name,
+                                        contents=messages,
+                                        config=types.GenerateContentConfig(tools=[available_functions],
+                                                                        system_instruction=system_prompt),)
+            print (f"--- Round {round+1} ---")
+            print (response.text)
+            
+            if response.text is None or len(response.text.strip())==0:
+                print("Final response:")
+                print(rspt)
+                break
 
-    if is_verbose:
-        print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
-        print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
+            rspt=response.text.strip()
+
+            for c in response.candidates:
+                messages.append(c.content)
+            if is_verbose:
+                print(f"User prompt: {user_prompt}")
+            if response.function_calls is not None and len(response.function_calls)>0:
+                for f in response.function_calls:
+                    fresp = call_function(f, is_verbose)
+                    if len(fresp.parts)>0 and fresp.parts[0].function_response != None and fresp.parts[0].function_response.response != None: 
+                        if is_verbose:
+                            print(f"-> {fresp.parts[0].function_response.response}")
+                    else:
+                        raise Exception("Function response is empty")
+                    messages.append(types.Content(role="user", parts=fresp.parts)) 
+
+            if is_verbose:
+                print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
+                print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
+        
+        except Exception as e:
+            print(f"Error during generation or function call: {str(e)}")
+            break
 
 available_functions = types.Tool(
     function_declarations=[
