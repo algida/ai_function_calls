@@ -4,6 +4,9 @@ from google.genai import types
 from dotenv import load_dotenv
 from google import genai
 from functions.get_files_info import schema_get_files_info
+from functions.get_file_content import schema_get_file_content
+from functions.write_file import schema_write_file
+from functions.run_python_file import schema_run_python_file
 
 def main():
     arguments = sys.argv[1:]
@@ -30,6 +33,9 @@ def main():
     When a user asks a question or makes a request, make a function call plan. You can perform the following operations:
 
     - List files and directories
+    - Read file contents
+    - Execute Python files with optional arguments
+    - Write or overwrite files
 
     All paths you provide should be relative to the working directory. You do not need to specify the working directory in your function calls as it is automatically injected for security reasons.
     """
@@ -45,7 +51,12 @@ def main():
     if response.text is not None:
         print(response.text)
     for f in response.function_calls:
-        print(f"Calling function: {f.name}({f.args})")
+        fresp = call_function(f, is_verbose)
+        if len(fresp.parts)>0 and fresp.parts[0].function_response != None and fresp.parts[0].function_response.response != None: 
+            if is_verbose:
+                print(f"-> {fresp.parts[0].function_response.response}")
+        else:
+            raise Exception("Function response is empty")
 
     if is_verbose:
         print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
@@ -54,8 +65,54 @@ def main():
 available_functions = types.Tool(
     function_declarations=[
         schema_get_files_info,
+        schema_get_file_content,
+        schema_run_python_file,
+        schema_write_file,
     ]
 )
+
+def call_function(function_call_part, verbose=False):
+    function_name = function_call_part.name
+    function_args = function_call_part.args
+    if verbose:
+        print(f"Calling function: {function_name}({function_args})")
+    else:
+        print(f" - Calling function: {function_name}")
+
+    wd = "./calculator"
+    ret  = ""
+    if function_name == "get_files_info":
+        from functions.get_files_info import get_files_info
+        ret = get_files_info(working_directory=wd, **function_args)
+    elif function_name == "get_file_content":
+        from functions.get_file_content import get_file_content
+        ret =  get_file_content(working_directory=wd,**function_args)
+    elif function_name == "write_file":
+        from functions.write_file import write_file
+        ret = write_file(working_directory=wd,**function_args)
+    elif function_name == "run_python_file":
+        from functions.run_python_file import run_python_file
+        ret = run_python_file(working_directory=wd,**function_args)
+    else:
+        return types.Content(
+
+            role="tool",
+            parts=[
+                types.Part.from_function_response(
+                    name=function_name,
+                    response={"error": f"Unknown function: {function_name}"},
+                )
+            ],
+        )
+    return types.Content(
+        role="tool",
+        parts=[
+            types.Part.from_function_response(
+                name=function_name,
+                response={"result": ret},
+            )
+        ],
+    )
 
 if __name__ == "__main__":
     main()
